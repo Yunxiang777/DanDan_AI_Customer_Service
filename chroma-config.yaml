@@ -1,0 +1,4 @@
+port: 8000
+persist_path: "./chroma-data"
+# 允許 ChromaDB UI 從瀏覽器連線，沒有這行 UI 會顯示 Network Error
+cors_allow_origins: ["http://localhost:8090"]
