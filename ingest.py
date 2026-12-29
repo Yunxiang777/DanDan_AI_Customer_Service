@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import chromadb
+import numpy as np
 import openpyxl
 import requests
 
@@ -95,11 +96,19 @@ def ingest():
 
 
 def search(question, n=3):
-    """只搜尋可以回答顧客的內容，回傳 [(距離, id, 內容)]，距離越小越相關。"""
-    res = get_collection().query(
-        query_embeddings=embed([question]), n_results=n, where={"doc_type": "knowledge"}
-    )
-    return list(zip(res["distances"][0], res["ids"][0], res["documents"][0]))
+    """只搜尋可以回答顧客的內容，回傳 [(距離, id, 內容)]，距離越小越相關。
+
+    直接和全部資料比對，不用 collection.query()：它的近似索引會隨機漏掉幾筆，
+    讓存在的資料永遠搜不到。資料只有數十到數千筆，全部比對也很快。
+    """
+    rows = get_collection().get(where={"doc_type": "knowledge"}, include=["embeddings", "documents"])
+    if not rows["ids"]:
+        return []
+    vectors = np.asarray(rows["embeddings"])
+    target = np.asarray(embed([question])[0])
+    similarity = vectors @ target / (np.linalg.norm(vectors, axis=1) * np.linalg.norm(target))
+    best = np.argsort(-similarity, kind="stable")[:n]
+    return [(float(1 - similarity[i]), rows["ids"][i], rows["documents"][i]) for i in best]
 
 
 if __name__ == "__main__":
