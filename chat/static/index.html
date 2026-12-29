@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>丹丹智慧客服（練習版）</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #fbf6ec; --panel: #fffdf8; --ink: #33231b; --muted: #766256;
+  --line: #e8dcc8; --red: #b8321f; --red-dark: #96261a; --yellow: #f6c445; --urgent: #fde9e4;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; height: 100dvh; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--ink);
+  font: 16px/1.7 "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif;
+}
+button, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+header { background: var(--red); color: #fff; border-bottom: 5px solid var(--yellow); }
+.wrap { width: 100%; max-width: 760px; margin: 0 auto; padding: 0 16px; }
+header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 12px; }
+h1 { margin: 0; font-size: 1.2rem; line-height: 1.4; }
+header p { margin: 0; font-size: .85rem; }
+#reset { flex: none; background: none; color: #fff; border: 1px solid #ffffff99; border-radius: 8px; padding: 6px 12px; font-size: .9rem; }
+#reset:hover { background: var(--red-dark); }
+main { flex: 1; overflow-y: auto; }
+#log { padding-block: 20px; display: flex; flex-direction: column; gap: 16px; }
+.msg { max-width: 86%; }
+.msg.user { align-self: flex-end; }
+.bubble { padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.user .bubble { background: var(--red); color: #fff; border-bottom-right-radius: 4px; }
+.bot .bubble { background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.bubble.waiting { color: var(--muted); }
+.bubble.failed { border-color: var(--red); color: var(--red-dark); }
+.handoff { margin-bottom: 8px; padding: 10px 14px; border-radius: 10px; background: #fff3cf; font-size: .93rem; }
+.handoff.urgent { background: var(--urgent); }
+details { margin-top: 6px; font-size: .87rem; color: var(--muted); }
+summary { cursor: pointer; width: fit-content; }
+.source { margin: 8px 0 0; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#starters { display: flex; flex-wrap: wrap; gap: 8px; }
+#starters button { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font-size: .93rem; }
+#starters button:hover { border-color: var(--red); color: var(--red); }
+footer { background: var(--panel); border-top: 1px solid var(--line); padding-block: 12px; }
+form { display: flex; gap: 8px; align-items: flex-end; }
+textarea { flex: 1; min-width: 0; resize: none; max-height: 140px; padding: 9px 12px; border: 1px solid #a8937f; border-radius: 10px; background: #fff; }
+#send { flex: none; min-width: 72px; padding: 10px 14px; border: 0; border-radius: 10px; background: var(--red); color: #fff; font-weight: 700; }
+#send:hover { background: var(--red-dark); }
+footer p { margin: 8px 0 0; font-size: .8rem; color: var(--muted); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>丹丹智慧客服（練習版）</h1>
+      <p>所有資料皆為虛構，非丹丹漢堡官方服務</p>
+    </div>
+    <button id="reset" type="button">清除對話</button>
+  </div>
+</header>
+<main>
+  <div class="wrap" id="log" role="log" aria-label="對話內容">
+    <div class="msg bot"><div class="bubble">你好！菜單、門市、訂餐、外送或過敏原的問題都可以問我。</div></div>
+    <div id="starters" aria-label="常見問題">
+      <button type="button">雞腿堡多少錢？</button>
+      <button type="button">高雄港灣練習店幾點營業？</button>
+      <button type="button">有提供外送嗎？</button>
+      <button type="button">我對牛奶過敏，奶茶可以喝嗎？</button>
+    </div>
+  </div>
+</main>
+<footer>
+  <div class="wrap">
+    <form id="form">
+      <textarea id="input" rows="1" maxlength="300" aria-label="輸入問題" placeholder="輸入你的問題"></textarea>
+      <button id="send" type="submit">送出</button>
+    </form>
+    <p>回答由 AI 產生，可能有誤。請勿輸入密碼、信用卡號或驗證碼。</p>
+  </div>
+</footer>
+<script>
+const $ = (id) => document.getElementById(id);
+const log = $("log"), form = $("form"), input = $("input"), send = $("send"), starters = $("starters");
+const scroller = document.querySelector("main");
+const HANDOFF = {
+  urgent: "需要真人優先處理",
+  normal: "需要真人處理",
+};
+let history = [], controller = null;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+function addMessage(role, text) {
+  const msg = el("div", `msg ${role}`), bubble = el("div", "bubble", text);
+  msg.append(bubble);
+  log.append(msg);
+  scroller.scrollTop = scroller.scrollHeight;
+  return { msg, bubble };
+}
+function addSources(msg, sources) {
+  const box = el("details");
+  box.append(el("summary", "", `查到的參考資料（${sources.length} 筆）`));
+  for (const s of sources) box.append(el("div", "source", s.text));
+  msg.append(box);
+}
+function resize() {
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight + 2}px`;
+}
+
+async function* readEvents(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) if (line) yield JSON.parse(line);
+  }
+}
+
+async function ask(question) {
+  starters.hidden = true;
+  addMessage("user", question);
+  const { msg, bubble } = addMessage("bot", "正在查詢資料…");
+  bubble.classList.add("waiting");
+  const current = controller = new AbortController();
+  send.textContent = "停止";
+
+  let text = "", sources = [], finished = false;
+  const started = Date.now();
+  let stage = "正在查詢資料";
+  const timer = setInterval(() => {
+    if (!text) bubble.textContent = `${stage}…（${Math.round((Date.now() - started) / 1000)} 秒）`;
+  }, 1000);
+
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, history }),
+      signal: current.signal,
+    });
+    if (!response.ok) throw new Error((await response.json()).message);
+    for await (const event of readEvents(response)) {
+      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60;
+      if (event.type === "sources") {
+        sources = event.sources;
+        stage = "正在整理回答";
+        if (event.handoff) msg.prepend(el("div", `handoff ${event.handoff}`, HANDOFF[event.handoff]));
+      } else if (event.type === "token") {
+        text += event.text;
+        bubble.classList.remove("waiting");
+        bubble.textContent = text.replaceAll("**", "").trimStart();
+      } else if (event.type === "error") {
+        throw new Error(event.message);
+      } else if (event.type === "done") {
+        finished = true;
+      }
+      if (atBottom) scroller.scrollTop = scroller.scrollHeight;
+    }
+    if (!finished || !text) throw new Error("回答中斷了，請再試一次");
+    history = [...history, { role: "user", content: question }, { role: "assistant", content: text }].slice(-6);
+  } catch (error) {
+    if (current.signal.aborted) {
+      bubble.textContent = text ? `${text}（已停止）` : "已停止回答";
+    } else {
+      bubble.classList.add("failed");
+      const reason = error instanceof TypeError ? "連不到客服伺服器，請確認它還在執行" : error.message;
+      bubble.textContent = text ? `${text}\n\n${reason}` : reason;
+    }
+  } finally {
+    clearInterval(timer);
+    bubble.classList.remove("waiting");
+    if (sources.length) addSources(msg, sources);
+    if (controller === current) {
+      controller = null;
+      send.textContent = "送出";
+    }
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+}
+
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (controller) return controller.abort();
+  const question = input.value.trim();
+  if (!question) return;
+  input.value = "";
+  resize();
+  ask(question);
+});
+input.addEventListener("input", resize);
+input.addEventListener("keydown", (e) => {
+  // isComposing：注音選字時按 Enter 不送出
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    if (!controller) form.requestSubmit();
+  }
+});
+starters.addEventListener("click", (e) => {
+  if (e.target.tagName === "BUTTON" && !controller) ask(e.target.textContent);
+});
+$("reset").addEventListener("click", () => {
+  // 重新載入會中止進行中的回答，並清空對話
+  location.reload();
+});
+input.focus();
+</script>
+</body>
+</html>

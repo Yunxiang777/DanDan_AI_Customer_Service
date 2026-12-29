@@ -7,6 +7,7 @@
 """
 import argparse
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import chromadb
@@ -14,7 +15,7 @@ import openpyxl
 import requests
 
 EXCEL = Path(__file__).parent / "Dandan_AI_Customer_Service_Practice_Data.xlsx"
-OLLAMA_URL = "http://localhost:11434"
+OLLAMA_URL = "http://127.0.0.1:11434"  # 用 localhost 在 Windows 上每次會多等約 2 秒
 MODEL = "bge-m3"
 CHROMA_HOST, CHROMA_PORT = "localhost", 8000
 COLLECTION = "dandan_customer_service"
@@ -65,6 +66,7 @@ def embed(texts):
     return r.json()["embeddings"]
 
 
+@lru_cache(maxsize=1)  # 建立連線要數秒，同一個程式內重複使用
 def get_collection():
     client = chromadb.HttpClient(host=CHROMA_HOST, port=CHROMA_PORT)
     return client.get_or_create_collection(
